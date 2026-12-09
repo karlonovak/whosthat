@@ -43,11 +43,12 @@ class RateLimitedNotifierTest {
     }
 
     @Test
-    void failedSendStillStartsInterval() {
+    void failedSendDoesNotStartInterval() {
         fail = true;
         assertThatThrownBy(() -> notifier.send(new byte[0], "x")).isInstanceOf(RuntimeException.class);
-        clock.set(T + 1000);
+        fail = false;
+        clock.set(T + 6000);
         notifier.send(new byte[0], "x");
-        assertThat(calls).isEqualTo(1);
+        assertThat(calls).isEqualTo(2);
     }
 }

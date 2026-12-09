@@ -38,6 +38,7 @@ public final class Main {
 
         PeopleDetector detector;
         try {
+            Detectors.requireModelFiles(config);
             detector = Detectors.create(config);
         } catch (IllegalArgumentException e) {
             logger.error("Invalid configuration: {}", e.getMessage());
@@ -71,6 +72,8 @@ public final class Main {
                 logger.error("Motion trigger died, exiting", t);
                 System.exit(1);
             }
+            logger.error("Motion loop ended unexpectedly");
+            System.exit(1);
         } else {
             new PollingTrigger(pipeline::runOnce, frequency).start(); // non-daemon executor keeps the JVM alive
         }
