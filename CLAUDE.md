@@ -12,11 +12,10 @@ configured entirely by environment variables (see `README.md` and `whosthat.env.
 
 The branches are separate product lines, not a linear history. Check which one you are on before changing anything.
 
-- `2.x-plain-java` — the plain-Java rewrite of the 2.x line (this code). It is rolled out camera by camera and merged
-  into `2.0` (fast-forward) only after both cameras run it. Until then production still runs the old Spring build.
-- `2.0` / `2.x-hotfix` — the old Spring Boot + OpenCV + YOLOv3 app (Java 11, Gradle 6.7.1), currently deployed as
-  image `whosthat:2023-06-stream-timeout`. Hotfixes go on `2.x-hotfix` and are fast-forwarded into `2.0`.
-- `3.0` — abandoned rewrite with YOLOv8 TorchScript. Its deployment files now live on `2.x-plain-java`.
+- `2.0` — the plain-Java rewrite (this code), the only line in use. It is being rolled out camera by camera (image
+  `whosthat:2026-12-plain`); cameras not yet switched run the old Spring build `whosthat:2023-06-stream-timeout`.
+- `2.x-hotfix` — the old Spring Boot + OpenCV + YOLOv3 app (Java 11, Gradle 6.7.1), kept for reference and rollback.
+- `3.0` — abandoned rewrite with YOLOv8 TorchScript. Its deployment files now live on `2.0`.
 - `master` — older line, diverged from the others.
 
 ## Build and test
@@ -52,8 +51,9 @@ Package `hr.kn.whosthat`. Flow: **trigger -> snapshot -> crop -> detect -> notif
   algorithm as the old app) and `OnnxYoloDetector` (`DETECTOR=onnx`, YOLO11, letterboxed, off by default).
   `Detectors.create(Config)` picks one. The ONNX model is yolo11m, exported in `models/` with
   `uvx --python 3.12 --from ultralytics yolo export model=yolo11m.pt format=onnx imgsz=640 opset=12`.
-- `notify/`: `TelegramNotifier` sends the *uncropped* snapshot; `RateLimitedNotifier` applies
-  `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S`.
+- `notify/`: `TelegramNotifier` sends the *uncropped* snapshot (own OkHttp client: 10 s connect, 20 s read, 30 s per
+  call, IPv4 preferred since the server has no IPv6 route; a network failure is retried once, then thrown);
+  `RateLimitedNotifier` applies `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S` and only counts sends that returned.
 - `Pipeline.runOnce()`: one cycle; logs and returns false on any Exception, lets Errors propagate.
 
 Memory is mostly native (OpenCV + YOLO, ~2-3 GB per instance); the Java heap is small (`JAVA_OPTS=-Xmx512m` in compose).
@@ -84,22 +84,22 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
 
 ### Rollout of the plain-Java version (each step confirmed with the owner)
 
-1. Server checkout: in `~/whosthat`, `git stash push -m "3.0 Dockerfile WIP"`, `git fetch && git checkout 2.x-plain-java`.
-   Check that `kuca_ulaz.env`, `ured_ulaz.env`, `yolov3.weights`, `darknet/` and `old/` are untouched.
+1. (done 2026-12-09) Server checkout: in `~/whosthat`, `git stash push -m "3.0 Dockerfile WIP"`,
+   `git fetch && git checkout 2.0`; then set the `compose.yml` anchor back to `whosthat:2023-06-stream-timeout` as a
+   local server edit (2.0's anchor already names the new tag). Check that `kuca_ulaz.env`, `ured_ulaz.env`, `yolov3.weights`, `darknet/` and `old/` are untouched.
    `mkdir -p models && ln yolov3.weights models/yolov3.weights && cp darknet/cfg/yolov3.cfg models/`.
-2. Env files: back up both to `old/*.env.bak`, then set `YOLO_WEIGHTS=/models/yolov3.weights` and
+2. (done 2026-12-09) Env files: back up both to `old/*.env.bak`, then set `YOLO_WEIGHTS=/models/yolov3.weights` and
    `YOLO_CONFIG=/models/yolov3.cfg` with `sed -i`. The old image sees `/models` through the compose anchor too, so
    rollback keeps working.
-3. Build on the server: `docker build -t whosthat:2026-12-plain .`
+3. (done 2026-12-09) Build on the server: `docker build -t whosthat:2026-12-plain .`
 4. One camera first: edit `compose.yml` locally on the server so the anchor keeps
    `whosthat:2023-06-stream-timeout` and `ured_ulaz` gets `image: whosthat:2026-12-plain`; `docker compose up -d`.
    Verify: `docker logs --since 5m whosthat_ured_ulaz` shows `whosthat started (detector=yolov3, trigger=motion)` and
    `Motion stream alive` once a minute; `docker stats --no-stream` under 3 GB; the watchdog log shows no restarts;
    walking past the camera produces a Telegram photo.
 5. After a few days, if the owner is happy: point the anchor at `whosthat:2026-12-plain`, remove the per-service
-   override, `docker compose up -d`, verify both cameras. Rollback at any point: put the previous tag back and
-   `docker compose up -d`.
-6. Merge: locally `git checkout 2.0 && git merge --ff-only 2.x-plain-java && git push origin 2.0`; on the server
-   `git checkout 2.0`.
+   override (leaving `compose.yml` identical to the tracked one), `docker compose up -d`, verify both cameras.
+   Rollback at any point: put the previous tag back and `docker compose up -d`. The 2.x code was already merged into
+   `2.0` (2026-12-09).
 
 Verify any deploy with `docker compose ps`, `docker logs --tail 50 whosthat_kuca_ulaz` and `tail ~/whosthat-watchdog.log`.
