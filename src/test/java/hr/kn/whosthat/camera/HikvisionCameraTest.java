@@ -114,4 +114,19 @@ class HikvisionCameraTest {
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(1500));
         assertThat(lines).containsExactly("a");
     }
+
+    @Test
+    void callbackExceptionAbortsStreamPromptly() throws IOException {
+        fake = new FakeCamera(FakeCamera.Auth.NONE);
+        fake.alertLines = new String[]{"a"};
+        fake.alertHangs = true;
+        var boom = new IllegalStateException("boom");
+        var camera = camera("", "", LONG, Duration.ofSeconds(5));
+
+        var start = System.nanoTime();
+        assertThatThrownBy(() -> camera.streamMotion(line -> {
+            throw boom;
+        })).isSameAs(boom);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(1000));
+    }
 }

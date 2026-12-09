@@ -71,7 +71,8 @@ public class HikvisionCamera implements Camera {
 
     @Override
     public void streamMotion(Consumer<String> onLine) throws IOException {
-        client.execute(request(motionUrl, motionIdleTimeout), response -> {
+        var get = request(motionUrl, motionIdleTimeout);
+        client.execute(get, response -> {
             if (response.getCode() / 100 != 2) {
                 throw new IOException("Motion request failed with HTTP " + response.getCode());
             }
@@ -79,7 +80,13 @@ public class HikvisionCamera implements Camera {
                     new InputStreamReader(response.getEntity().getContent(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    onLine.accept(line);
+                    try {
+                        onLine.accept(line);
+                    } catch (RuntimeException | Error e) {
+                        // Abort first: closing the reader would otherwise try to drain the endless stream.
+                        get.cancel();
+                        throw e;
+                    }
                 }
             }
             return null;
