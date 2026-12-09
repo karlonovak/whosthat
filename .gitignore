@@ -35,3 +35,8 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### whosthat ###
+models/
+*.env
+!whosthat.env.example
