@@ -1,0 +1,9 @@
+build/
+.gradle/
+.git/
+models/
+darknet/
+*.weights
+*.env
+old/
+*.log

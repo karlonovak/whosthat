@@ -1,115 +1,73 @@
-## About The Project
-whosthat is app for detecting people on CCTV/cameras and sending notifications with photo snapshots using Telegram bot.
+# whosthat
 
-## whosthat in action
-This is what it looks like on my phone in action.
-<br />
-Never misses a single person, not even in infrared mode (during night time) :)
-<br />
-(blurred for privacy reasons)
-<br />
-![alt text](whosthat.jpg "whosthat in action on my phone")
-### Built With
-* Java 14
-* Spring Boot 2.4.2
-* OpenCV 4.2.0-0
-* darknet/yolo
+whosthat watches CCTV cameras, detects people in JPEG snapshots and sends the snapshot to a Telegram group.
+It is a plain Java 21 application (no framework) using OpenCV (YOLO via OpenCV DNN). One instance runs per camera,
+configured only by environment variables.
 
-### Tested with
-* Docker 20.10.5
-* Gradle 6.7.1
-* HikVision VR DS-7604NI-K1 / 4P
+![whosthat in action on my phone](whosthat.jpg "whosthat in action on my phone (blurred for privacy)")
 
-## Getting Started
+Tested with Hikvision DS-7604NI-K1/4P (ISAPI picture and motion alert stream).
 
-### Prerequisites
+## How it works
 
-To be able to run whosthat, working Docker installation and gradle should be available on your machine:
-* check if Docker is working
+trigger -> snapshot -> crop -> detect -> notify
+
+* Trigger `motion`: subscribes to the camera's ISAPI alert stream (`MOTION_ADDRESS`); `VMD` events start a detection,
+  debounced by `CAM_FREQUENCY_IN_S`, and ignored for 60 s after a positive detection. A `Motion stream alive` line is
+  logged every minute.
+* Any other `TRIGGER_TYPE` (e.g. `scheduled`) polls a snapshot every `CAM_FREQUENCY_IN_S`.
+* Detection is YOLOv3 (darknet weights, default) or an ONNX YOLO11 model (off by default).
+* Telegram gets the uncropped snapshot, rate limited by `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S`.
+
+## Build
+
+Needs JDK 21.
+
+```sh
+./gradlew build          # compile and run the tests
+./gradlew installDist    # -> build/install/whosthat/bin/whosthat
+```
+
+Some tests need the models in `models/` and are skipped without them.
+
+## Models
+
+Model files are not in the repository. Put them in `models/` (git-ignored); the container mounts it at `/models`.
+
+* `yolov3.weights` and `yolov3.cfg` (darknet YOLOv3), used by `DETECTOR=yolov3`.
+* Optional, for `DETECTOR=onnx`: `yolo11m.onnx`, exported with
   ```sh
-  docker -v
+  cd models && uvx --python 3.12 --from ultralytics yolo export model=yolo11m.pt format=onnx imgsz=640 opset=12
   ```
-    If version not printed, make sure to install Docker first.
-* check if gradle is working
-  ```sh
-  gradle -v
-  ```
-  If version not printed, make sure to install gradle first.
-### Installation
 
-1. Clone the repo
-   ```sh
-   git clone https://github.com/karlonovak/whosthat
-   cd whosthat
-   ```
-2. Build app and Docker image (might take a while to download darknet model)
-   ```sh
-   gradle docker
-   ```
-3. Check if Docker image created
-   ```sh
-   docker images | grep whosthat
-   ```
-    whosthat image should be printed out.
-4. Fill in whosthat.env file with your data (see instructions below!)
-5.  ```sh
-    docker run --env-file whosthat.env whosthat
-    ```
-6. If everything went well, success message should be shown:
-    ```sh
-    Started WhosThatApplication in x.xx seconds (JVM running for y.yyy)
-    ```
+## Docker
 
-## Environment file
-
-whosthat comes with provided example env file, whosthat.env file inside project root.
-Environment file should be filled in with your camera's data. Available variables are:
-1. [Optional] configurable log level for app, best left default
 ```sh
-LOG_LEVEL=DEBUG
-```
-2. [Mandatory] this param points to an HTTP address of a JPEG image of your camera.
-One such example (for my type of Hikvision camera) is shown below.
-```sh
-CAM_ADDRESS=http://192.168.1.50:6500/ISAPI/Streaming/channels/101/picture
-```
-3. [Optional] BASIC/DIGEST auth username if needed
-```sh
-CAM_USER=admin
-```
-4. [Optional] BASIC/DIGEST auth password if needed
-```sh
-CAM_PASS=admin1234
-```
-5. [Optional] frequency at which snapshot is taken from the camera 
-```sh
-CAM_FREQUENCY_IN_S=5
-```
-6. [Optional] list of rectangles to exclude from detection if camera snapshots contains parts that 
-   don't need to be included for detection, example with two rectangles (delimited by '_'): 1980x0,2688x480_2400x0,2688x1520
-```sh
-CAM_CROP_RECTANGLES=
-```
-7. [Optional] Path to darknet weights, default is the one suited for Docker container (automatically downloaded on image building)
-```sh
-YOLO_WEIGHTS=/opt/darknet/yolov3.weights
-```
-8. [Optional] Path to darknet config, default is the one suited for Docker container (automatically downloaded on image building)
-```sh
-YOLO_CONFIG=/opt/darknet/cfg/yolov3.cfg
-```
-9. [Mandatory] Telegram token (https://core.telegram.org/bots#6-botfather)
-```sh
-TELEGRAM_TOKEN=1785646214:ABHEd4GeiRNFRd_0dsvMKIgGmMVsDIBbosP
-```
-10. [Mandatory] Chat ID of a group that bot should use to send detected images to 
-    (https://stackoverflow.com/questions/32423837/telegram-bot-how-to-get-a-group-chat-id)
-```sh
-TELEGRAM_CHAT_ID=-527125351
-```
-11. [Optional] To avoid spam, declare a threshold for Telegram notifications
-```sh
-TELEGRAM_NOTIFICATION_THRESHOLD_IN_S=60
+docker build -t whosthat:dev .
+docker run --rm -v "$PWD/models:/models:ro" --env-file whosthat.env whosthat:dev
 ```
 
+`compose.yml` runs one service per camera, each with its own env file (`<name>.env`), and mounts `./models` at
+`/models`. `watchdog.sh` is a cron helper that restarts a container whose log has been silent for 5 minutes.
 
+## Environment variables
+
+Copy `whosthat.env.example` and fill it in. Invalid values stop the app at startup with a message naming the variable.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LOG_LEVEL` | `INFO` | Log level of the app |
+| `TRIGGER_TYPE` | mandatory | `motion`, or anything else to poll snapshots |
+| `MOTION_ADDRESS` | mandatory for `motion` | URL of the camera's ISAPI alert stream |
+| `CAM_ADDRESS` | mandatory | URL of the camera's JPEG snapshot |
+| `CAM_USER`, `CAM_PASS` | empty (no auth) | BASIC/DIGEST credentials |
+| `CAM_FREQUENCY_IN_S` | `5` | Polling period, and the minimum gap between motion-triggered detections |
+| `CAM_CROP_RECTANGLES` | none | Areas to black out before detection, e.g. `1980x0,2688x480_2400x0,2688x1520` |
+| `DETECTOR` | `yolov3` | `yolov3` or `onnx` |
+| `YOLO_WEIGHTS`, `YOLO_CONFIG` | `/models/yolov3.weights`, `/models/yolov3.cfg` | YOLOv3 files |
+| `YOLO_MODEL` | `/models/yolo11m.onnx` | ONNX model (`DETECTOR=onnx`) |
+| `YOLO_MODEL_SIZE` | `640` | ONNX model input size |
+| `DETECTION_THRESHOLD` | `0.5` | Person confidence threshold (ONNX only; YOLOv3 uses 0.85) |
+| `TELEGRAM_TOKEN` | mandatory | Bot token ([BotFather](https://core.telegram.org/bots#6-botfather)) |
+| `TELEGRAM_CHAT_ID` | mandatory | Numeric chat id of the group |
+| `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S` | `60` | Minimum seconds between notifications |
