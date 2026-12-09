@@ -101,4 +101,11 @@ class CropperTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Not an image");
     }
+
+    @Test
+    void emptyInputThrowsIllegalArgument() {
+        assertThatThrownBy(() -> new Cropper(List.of(new CropRect(0, 0, 5, 5))).blackOut(new byte[0]))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Not an image");
+    }
 }
