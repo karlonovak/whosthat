@@ -82,9 +82,9 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
 - `~/whosthat/watchdog.sh` (tracked): run by cron every minute (the crontab is `cron/crontab` in the private
   `karlonovak/home-server` repo), logs to `~/whosthat-watchdog.log`. It restarts a
   container whose last log line is older than 5 minutes.
-- Images: current `whosthat:2026-12-yolo11`; rollback candidates `whosthat:2026-12-plain` (plain Java, still needs
-  `./models:/models:ro` plus `DETECTOR=onnx` or the `YOLO_*` paths in the env files, kept in `~/whosthat/models/`) and
-  the old Spring build `whosthat:2023-06-stream-timeout`.
+- Images: current `whosthat:2026-12-yolo11`; rollback `whosthat:2026-12-yolo11-prev` (same code before the 1 GB cap).
+  The YOLOv3 images, model files and the old Spring build were removed on 2026-12-10; older versions need a rebuild
+  from git.
 
 ### Monitoring
 
