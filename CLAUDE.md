@@ -10,13 +10,10 @@ configured entirely by environment variables (see `README.md` and `whosthat.env.
 
 ## Branches
 
-The branches are separate product lines, not a linear history. Check which one you are on before changing anything.
-
-- `2.0` — the plain-Java rewrite (this code), the only line in use. It is being rolled out camera by camera (image
-  `whosthat:2026-12-plain`); cameras not yet switched run the old Spring build `whosthat:2023-06-stream-timeout`.
-- `2.x-hotfix` — the old Spring Boot + OpenCV + YOLOv3 app (Java 11, Gradle 6.7.1), kept for reference and rollback.
-- `3.0` — abandoned rewrite with YOLOv8 TorchScript. Its deployment files now live on `2.0`.
-- `master` — older line, diverged from the others.
+- `master` — the main line (this code): plain Java 21 with YOLO11m, deployed on both cameras. Work and deploy from here.
+- `2.0` — where the plain-Java rewrite was developed; fast-forwarded into `master` on 2026-12-10 and frozen there.
+- `2.x-hotfix` — the old Spring Boot + OpenCV + YOLOv3 app (Java 11, Gradle 6.7.1), kept for reference.
+- `3.0` — abandoned rewrite with YOLOv8 TorchScript, kept for reference.
 
 ## Build and test
 
@@ -88,7 +85,7 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
 
 ### Deploying a new version (confirm each server step with the owner)
 
-On the server in `~/whosthat`: `git pull --ff-only origin 2.0`, `docker build -t whosthat:<new-tag> .`, set the tag in
+On the server in `~/whosthat`: `git pull --ff-only origin master`, `docker build -t whosthat:<new-tag> .`, set the tag in
 the `x-whosthat` anchor of `compose.yml`, commit and push that change from the local repo (the server's `compose.yml`
 should match the tracked one), `docker compose up -d`. Verify with `docker compose ps`,
 `docker logs --since 5m whosthat_kuca_ulaz` (`whosthat started (model=yolo11m, ...)`, then `Motion stream alive` every
