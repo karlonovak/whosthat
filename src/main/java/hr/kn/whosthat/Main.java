@@ -1,8 +1,8 @@
 package hr.kn.whosthat;
 
 import hr.kn.whosthat.camera.HikvisionCamera;
-import hr.kn.whosthat.detect.Detectors;
 import hr.kn.whosthat.detect.PeopleDetector;
+import hr.kn.whosthat.detect.YoloDetector;
 import hr.kn.whosthat.image.Cropper;
 import hr.kn.whosthat.image.Images;
 import hr.kn.whosthat.notify.RateLimitedNotifier;
@@ -36,15 +36,7 @@ public final class Main {
 
         Images.loadOpenCv();
 
-        PeopleDetector detector;
-        try {
-            Detectors.requireModelFiles(config);
-            detector = Detectors.create(config);
-        } catch (IllegalArgumentException e) {
-            logger.error("Invalid configuration: {}", e.getMessage());
-            System.exit(2);
-            return;
-        }
+        PeopleDetector detector = YoloDetector.load(config.detectionThreshold());
 
         var camera = new HikvisionCamera(config.camAddress(), config.motionAddress(), config.camUser(),
                 config.camPass(), Duration.ofSeconds(20), Duration.ofSeconds(60));
@@ -54,7 +46,7 @@ public final class Main {
         var pipeline = new Pipeline(camera, new Cropper(config.cropRectangles()), detector, notifier);
         Duration frequency = Duration.ofSeconds(config.camFrequencySeconds());
 
-        logger.info("whosthat started (detector={}, trigger={})", config.detector(), config.triggerType());
+        logger.info("whosthat started (model=yolo11m, trigger={})", config.triggerType());
 
         if (config.motionMode()) {
             var motionTrigger = new MotionTrigger(camera, new MotionGate(frequency, Duration.ofSeconds(60)),

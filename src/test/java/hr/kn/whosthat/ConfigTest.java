@@ -30,11 +30,6 @@ class ConfigTest {
         assertThat(c.camPass()).isEmpty();
         assertThat(c.camFrequencySeconds()).isEqualTo(5);
         assertThat(c.cropRectangles()).isEmpty();
-        assertThat(c.detector()).isEqualTo("yolov3");
-        assertThat(c.yoloWeights()).isEqualTo("/models/yolov3.weights");
-        assertThat(c.yoloConfig()).isEqualTo("/models/yolov3.cfg");
-        assertThat(c.yoloModel()).isEqualTo("/models/yolo11m.onnx");
-        assertThat(c.yoloModelSize()).isEqualTo(640);
         assertThat(c.detectionThreshold()).isEqualTo(0.5f);
         assertThat(c.telegramToken()).isEqualTo("t");
         assertThat(c.telegramChatId()).isEqualTo(-1001234567890L);

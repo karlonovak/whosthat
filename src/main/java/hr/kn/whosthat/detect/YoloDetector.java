@@ -4,6 +4,7 @@ import hr.kn.whosthat.image.Images;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfByte;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
@@ -12,21 +13,47 @@ import org.opencv.imgproc.Imgproc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** YOLOv8/YOLO11 ONNX detector: output [1, 4+80, N], person score is column 4 (class 0). No NMS needed. */
-public class OnnxYoloDetector implements PeopleDetector {
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 
-    private static final Logger log = LoggerFactory.getLogger(OnnxYoloDetector.class);
+/**
+ * YOLO11m (ONNX, 640x640 input) person detector. The model ships on the classpath as {@value #MODEL_RESOURCE}
+ * (the build downloads it, see build.gradle). Output [1, 4+80, N]; the person score is row 4 (class 0). No NMS needed.
+ */
+public class YoloDetector implements PeopleDetector {
+
+    private static final Logger log = LoggerFactory.getLogger(YoloDetector.class);
+    static final String MODEL_RESOURCE = "/model/yolo11m.onnx";
+    static final int INPUT_SIZE = 640;
     private static final int PERSON_SCORE_ROW = 4;
 
     private final Net net;
     private final int size;
     private final float threshold;
 
-    public OnnxYoloDetector(String modelPath, int inputSize, float threshold) {
+    YoloDetector(byte[] model, float threshold) {
         Images.loadOpenCv();
-        this.net = Dnn.readNetFromONNX(modelPath);
-        this.size = inputSize;
+        MatOfByte buffer = new MatOfByte(model);
+        try {
+            this.net = Dnn.readNetFromONNX(buffer);
+        } finally {
+            buffer.release();
+        }
+        this.size = INPUT_SIZE;
         this.threshold = threshold;
+    }
+
+    /** Loads the bundled model; a person is reported when its score is above {@code threshold}. */
+    public static YoloDetector load(float threshold) {
+        try (InputStream in = YoloDetector.class.getResourceAsStream(MODEL_RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException("Model " + MODEL_RESOURCE + " is not on the classpath; build with Gradle");
+            }
+            return new YoloDetector(in.readAllBytes(), threshold);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read model " + MODEL_RESOURCE, e);
+        }
     }
 
     static Mat letterbox(Mat src, int size) {

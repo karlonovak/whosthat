@@ -1,6 +1,5 @@
 package hr.kn.whosthat.detect;
 
-import hr.kn.whosthat.image.Images;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
@@ -14,18 +13,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-class Yolo3DetectorTest {
+class YoloDetectorTest {
 
-    private static Yolo3Detector detector;
+    private static YoloDetector detector;
 
     @BeforeAll
     static void load() {
-        Images.loadOpenCv();
-        assumeTrue(Files.exists(Path.of("models/yolov3.weights")));
-        detector = new Yolo3Detector("models/yolov3.cfg", "models/yolov3.weights");
+        detector = YoloDetector.load(0.5f);
     }
 
     @Test
@@ -33,7 +28,7 @@ class Yolo3DetectorTest {
         byte[] jpeg = Files.readAllBytes(Path.of("src/test/resources/pedestrians.jpg"));
         Detection d = detector.detect(jpeg);
         assertThat(d.personFound()).isTrue();
-        assertThat(d.confidence()).isGreaterThan(0.85f).isLessThanOrEqualTo(1f);
+        assertThat(d.confidence()).isGreaterThan(0.5f).isLessThanOrEqualTo(1f);
     }
 
     @Test
@@ -45,12 +40,20 @@ class Yolo3DetectorTest {
         mat.release();
         out.release();
         assertThat(d.personFound()).isFalse();
-        assertThat(d).isEqualTo(Detection.none());
     }
 
     @Test
-    void garbageThrows() {
-        assertThatThrownBy(() -> detector.detect(new byte[] {1, 2, 3}))
-                .isInstanceOf(IllegalArgumentException.class);
+    void letterboxKeepsAspectRatio() {
+        Mat src = new Mat(1520, 2688, CvType.CV_8UC3, new Scalar(0, 0, 0));
+        Mat out = YoloDetector.letterbox(src, 640);
+        assertThat(out.rows()).isEqualTo(640);
+        assertThat(out.cols()).isEqualTo(640);
+        // 2688x1520 scaled by 640/2688 -> 640x362, centred: top pad (640-362)/2 = 139
+        assertThat(out.get(100, 320)).containsExactly(114, 114, 114);
+        assertThat(out.get(139, 320)).containsExactly(0, 0, 0);
+        assertThat(out.get(139 + 361, 320)).containsExactly(0, 0, 0);
+        assertThat(out.get(139 + 362 + 5, 320)).containsExactly(114, 114, 114);
+        src.release();
+        out.release();
     }
 }

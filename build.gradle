@@ -33,6 +33,62 @@ application {
     mainClass = 'hr.kn.whosthat.Main'
 }
 
+// The YOLO11m model (ONNX, exported from Ultralytics' yolo11m.pt, AGPL-3.0) is not in git. The build downloads it
+// once into the Gradle user home, checks its SHA-256 and ships it on the runtime classpath in its own jar, so
+// tests, `./gradlew run` and the Docker image need no manual setup. The jar is reproducible so Docker reuses its layer.
+def modelUrl = 'https://github.com/karlonovak/whosthat/releases/download/model-yolo11m-1/yolo11m.onnx'
+def modelSha256 = '702125b28db393d732270459bad6ff1017995fe0be18ec1a1262c962998a09ec'
+def modelCache = new File(gradle.gradleUserHomeDir, "caches/whosthat/yolo11m-${modelSha256}.onnx")
+
+def sha256 = { File f ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    f.withInputStream { input ->
+        byte[] buffer = new byte[1 << 16]
+        for (int n; (n = input.read(buffer)) > 0;) {
+            digest.update(buffer, 0, n)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+
+def downloadModel = tasks.register('downloadModel') {
+    description = 'Downloads the YOLO11m ONNX model (cached in the Gradle user home).'
+    def dest = layout.buildDirectory.file('model/yolo11m.onnx')
+    inputs.property('sha256', modelSha256)
+    outputs.file(dest)
+    doLast {
+        if (!modelCache.exists() || sha256(modelCache) != modelSha256) {
+            logger.lifecycle("Downloading ${modelUrl}")
+            modelCache.parentFile.mkdirs()
+            def tmp = new File(modelCache.path + '.part')
+            new URL(modelUrl).withInputStream { input -> tmp.withOutputStream { it << input } }
+            def actual = sha256(tmp)
+            if (actual != modelSha256) {
+                tmp.delete()
+                throw new GradleException("Model checksum mismatch: expected ${modelSha256}, got ${actual}")
+            }
+            tmp.renameTo(modelCache)
+        }
+        java.nio.file.Files.copy(modelCache.toPath(), dest.get().asFile.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+def modelJar = tasks.register('modelJar', Jar) {
+    archiveFileName = 'whosthat-model.jar'
+    destinationDirectory = layout.buildDirectory.dir('model-jar')
+    from(downloadModel) {
+        into 'model'
+    }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    entryCompression = ZipEntryCompression.STORED // ONNX weights barely compress
+}
+
+dependencies {
+    runtimeOnly files(modelJar)
+}
+
 test {
     useJUnitPlatform()
 }

@@ -29,8 +29,10 @@ Gradle 9 needs JDK 17+; the project uses a Java 21 toolchain. Set
 ./gradlew installDist                    # -> build/install/whosthat/bin/whosthat
 ```
 
-Model tests need `models/yolov3.weights` + `models/yolov3.cfg` (and `models/yolo11m.onnx` for the ONNX test) and are
-skipped when missing. `models/` is git-ignored; never commit model files, snapshots or credentials.
+The YOLO11m model is not in git: Gradle's `downloadModel` fetches `yolo11m.onnx` from the GitHub release
+`model-yolo11m-1` (URL and SHA-256 in `build.gradle`), caches it in `~/.gradle/caches/whosthat/` and `modelJar` puts it
+on the runtime classpath as `/model/yolo11m.onnx` in a reproducible `whosthat-model.jar`. Never commit model files,
+snapshots or credentials.
 
 ## Architecture
 
@@ -40,28 +42,29 @@ Package `hr.kn.whosthat`. Flow: **trigger -> snapshot -> crop -> detect -> notif
   it runs `MotionTrigger` on the main thread and logs `Motion stream alive: N events in the last minute` every minute
   (the server watchdog depends on it, don't remove it). If the trigger dies with an Error, `Main` exits 1 so Docker
   restarts the container. Otherwise `PollingTrigger` runs on a non-daemon executor.
-- `Config`: all env vars (names and defaults unchanged from the Spring version, plus `DETECTOR`, `YOLO_MODEL`,
-  `YOLO_MODEL_SIZE`, `DETECTION_THRESHOLD`). `CAM_CROP_RECTANGLES` format `x1xy1,x2xy2_...`.
+- `Config`: all env vars (names and defaults unchanged from the Spring version, minus the YOLO paths, plus
+  `DETECTION_THRESHOLD`). Unknown variables (e.g. old `YOLO_WEIGHTS`) are ignored. `CAM_CROP_RECTANGLES` format `x1xy1,x2xy2_...`.
 - `camera/HikvisionCamera`: blocking Apache HttpClient 5, BASIC/DIGEST. Snapshot read timeout 20 s; motion stream is
   an endless response with a 60 s idle timeout (the camera sends heartbeats).
 - `trigger/`: `MotionTrigger` reconnects forever after 5 s; `VMD` lines trigger, debounced by `MotionGate`
   (`CAM_FREQUENCY_IN_S`, +60 s after a positive detection). `PollingTrigger` runs a fixed-rate schedule.
 - `image/`: `Images` (OpenCV loading/decoding), `Cropper` blacks out `CAM_CROP_RECTANGLES`.
-- `detect/`: `PeopleDetector` with `Yolo3Detector` (default; darknet via OpenCV DNN, 608x608, threshold 0.85, same
-  algorithm as the old app) and `OnnxYoloDetector` (`DETECTOR=onnx`, YOLO11, letterboxed, off by default).
-  `Detectors.create(Config)` picks one. The ONNX model is yolo11m, exported in `models/` with
-  `uvx --python 3.12 --from ultralytics yolo export model=yolo11m.pt format=onnx imgsz=640 opset=12`.
+- `detect/`: `PeopleDetector`, implemented by `YoloDetector` (YOLO11m ONNX via OpenCV DNN, loaded from the classpath,
+  640x640 letterboxed, person score above `DETECTION_THRESHOLD`, no NMS). The model was exported with
+  `uvx --python 3.12 --from ultralytics yolo export model=yolo11m.pt format=onnx imgsz=640 opset=12`. YOLOv3 was
+  removed on 2026-12-10 after YOLO11 ran on both cameras without misses or false alarms.
 - `notify/`: `TelegramNotifier` sends the *uncropped* snapshot (own OkHttp client: 10 s connect, 20 s read, 30 s per
   call, IPv4 preferred since the server has no IPv6 route; a network failure is retried once, then thrown);
   `RateLimitedNotifier` applies `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S` and only counts sends that returned.
 - `Pipeline.runOnce()`: one cycle; logs and returns false on any Exception, lets Errors propagate.
 
-Memory is mostly native (OpenCV + YOLO, ~2-3 GB per instance); the Java heap is small (`JAVA_OPTS=-Xmx512m` in compose).
+Memory is mostly native (OpenCV + YOLO11, ~0.7 GB per instance); the Java heap is small (`JAVA_OPTS=-Xmx512m` in compose).
 
 ## Docker
 
 Multi-stage `Dockerfile` (Gradle `installDist` in `eclipse-temurin:21-jdk`, run on `eclipse-temurin:21-jre`). It
-contains no models; they come from the `./models:/models:ro` volume. Build with `docker build -t whosthat:<tag> .`
+downloads the model in its own cached layer and copies `whosthat-model.jar` in a separate layer, so code changes
+don't re-ship the 80 MB model. No volumes besides `/tmp`. Build with `docker build -t whosthat:<tag> .`
 (on the x86_64 server; on an Apple Silicon Mac add `--platform linux/amd64`).
 
 ## Deployment (home server)
@@ -76,30 +79,17 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
 - `~/whosthat/compose.yml` (tracked in this repo): two services sharing one anchor, `whosthat_kuca_ulaz` and
   `whosthat_ured_ulaz`, each with its own untracked env file (`kuca_ulaz.env`, `ured_ulaz.env`, real secrets, never
   copy them off the server). The image tag is set once in the `x-whosthat` anchor (`pull_policy: never`,
-  `restart: always`, `mem_limit: 3g`), and `./models` is mounted at `/models`.
+  `restart: always`, `mem_limit: 1536m`).
 - `~/whosthat/watchdog.sh` (tracked): run by cron every minute, logs to `~/whosthat-watchdog.log`. It restarts a
   container whose last log line is older than 5 minutes.
-- Old images `whosthat:2023-06` and `whosthat:2023-06-stream-timeout` stay for rollback. Planned new tag:
-  `whosthat:2026-12-plain`.
+- Images: current `whosthat:2026-12-yolo11`; rollback candidates `whosthat:2026-12-plain` (plain Java, still needs
+  `./models:/models:ro` plus `DETECTOR=onnx` or the `YOLO_*` paths in the env files, kept in `~/whosthat/models/`) and
+  the old Spring build `whosthat:2023-06-stream-timeout`.
 
-### Rollout of the plain-Java version (each step confirmed with the owner)
+### Deploying a new version (confirm each server step with the owner)
 
-1. (done 2026-12-09) Server checkout: in `~/whosthat`, `git stash push -m "3.0 Dockerfile WIP"`,
-   `git fetch && git checkout 2.0`; then set the `compose.yml` anchor back to `whosthat:2023-06-stream-timeout` as a
-   local server edit (2.0's anchor already names the new tag). Check that `kuca_ulaz.env`, `ured_ulaz.env`, `yolov3.weights`, `darknet/` and `old/` are untouched.
-   `mkdir -p models && ln yolov3.weights models/yolov3.weights && cp darknet/cfg/yolov3.cfg models/`.
-2. (done 2026-12-09) Env files: back up both to `old/*.env.bak`, then set `YOLO_WEIGHTS=/models/yolov3.weights` and
-   `YOLO_CONFIG=/models/yolov3.cfg` with `sed -i`. The old image sees `/models` through the compose anchor too, so
-   rollback keeps working.
-3. (done 2026-12-09) Build on the server: `docker build -t whosthat:2026-12-plain .`
-4. One camera first: edit `compose.yml` locally on the server so the anchor keeps
-   `whosthat:2023-06-stream-timeout` and `ured_ulaz` gets `image: whosthat:2026-12-plain`; `docker compose up -d`.
-   Verify: `docker logs --since 5m whosthat_ured_ulaz` shows `whosthat started (detector=yolov3, trigger=motion)` and
-   `Motion stream alive` once a minute; `docker stats --no-stream` under 3 GB; the watchdog log shows no restarts;
-   walking past the camera produces a Telegram photo.
-5. After a few days, if the owner is happy: point the anchor at `whosthat:2026-12-plain`, remove the per-service
-   override (leaving `compose.yml` identical to the tracked one), `docker compose up -d`, verify both cameras.
-   Rollback at any point: put the previous tag back and `docker compose up -d`. The 2.x code was already merged into
-   `2.0` (2026-12-09).
-
-Verify any deploy with `docker compose ps`, `docker logs --tail 50 whosthat_kuca_ulaz` and `tail ~/whosthat-watchdog.log`.
+On the server in `~/whosthat`: `git pull --ff-only origin 2.0`, `docker build -t whosthat:<new-tag> .`, set the tag in
+the `x-whosthat` anchor of `compose.yml`, commit and push that change from the local repo (the server's `compose.yml`
+should match the tracked one), `docker compose up -d`. Verify with `docker compose ps`,
+`docker logs --since 5m whosthat_kuca_ulaz` (`whosthat started (model=yolo11m, ...)`, then `Motion stream alive` every
+minute), `docker stats --no-stream` and `tail ~/whosthat-watchdog.log`. Rollback: previous tag back, `docker compose up -d`.
