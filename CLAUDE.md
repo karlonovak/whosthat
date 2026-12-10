@@ -55,7 +55,9 @@ Package `hr.kn.whosthat`. Flow: **trigger -> snapshot -> crop -> detect -> notif
   `RateLimitedNotifier` applies `TELEGRAM_NOTIFICATION_THRESHOLD_IN_S` and only counts sends that returned.
 - `Pipeline.runOnce()`: one cycle; logs and returns false on any Exception, lets Errors propagate.
 
-Memory is mostly native (OpenCV + YOLO11, ~0.7 GB per instance); the Java heap is small (`JAVA_OPTS=-Xmx512m` in compose).
+Memory is mostly native (OpenCV + YOLO11, ~0.6 GB per instance); the Java heap is small (`JAVA_OPTS=-Xmx256m` in compose,
+`mem_limit: 1g`). `YoloDetector.load` streams the model to a temp file on purpose: reading it into a byte array grew the
+heap by ~150 MB for good.
 
 ## Docker
 
@@ -76,7 +78,7 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
 - `~/whosthat/compose.yml` (tracked in this repo): two services sharing one anchor, `whosthat_kuca_ulaz` and
   `whosthat_ured_ulaz`, each with its own untracked env file (`kuca_ulaz.env`, `ured_ulaz.env`, real secrets, never
   copy them off the server). The image tag is set once in the `x-whosthat` anchor (`pull_policy: never`,
-  `restart: always`, `mem_limit: 1536m`).
+  `restart: always`, `mem_limit: 1g`).
 - `~/whosthat/watchdog.sh` (tracked): run by cron every minute, logs to `~/whosthat-watchdog.log`. It restarts a
   container whose last log line is older than 5 minutes.
 - Images: current `whosthat:2026-12-yolo11`; rollback candidates `whosthat:2026-12-plain` (plain Java, still needs

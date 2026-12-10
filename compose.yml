@@ -1,13 +1,13 @@
 # whosthat: one instance per camera entrance, settings (camera, crop, Telegram) in <name>.env next to this file.
-# Memory is mostly native (OpenCV + the YOLO11 model, ~0.7 GB each); the Java heap itself stays small.
+# Memory is mostly native (OpenCV + the YOLO11 model, ~0.6 GB each); the Java heap itself stays small.
 x-whosthat: &whosthat
   image: whosthat:2026-12-yolo11
   pull_policy: never
   restart: always
   environment:
-    JAVA_OPTS: -Xmx512m
+    JAVA_OPTS: -Xmx256m
   volumes: ["/tmp"]
-  mem_limit: 1536m
+  mem_limit: 1g
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "3" }

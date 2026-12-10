@@ -4,7 +4,6 @@ import hr.kn.whosthat.image.Images;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfByte;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.dnn.Dnn;
@@ -16,6 +15,9 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * YOLO11m (ONNX, 640x640 input) person detector. The model ships on the classpath as {@value #MODEL_RESOURCE}
@@ -32,27 +34,36 @@ public class YoloDetector implements PeopleDetector {
     private final int size;
     private final float threshold;
 
-    YoloDetector(byte[] model, float threshold) {
+    YoloDetector(Path model, float threshold) {
         Images.loadOpenCv();
-        MatOfByte buffer = new MatOfByte(model);
-        try {
-            this.net = Dnn.readNetFromONNX(buffer);
-        } finally {
-            buffer.release();
-        }
+        this.net = Dnn.readNetFromONNX(model.toString());
         this.size = INPUT_SIZE;
         this.threshold = threshold;
     }
 
-    /** Loads the bundled model; a person is reported when its score is above {@code threshold}. */
+    /**
+     * Loads the bundled model; a person is reported when its score is above {@code threshold}. The model is streamed
+     * to a temporary file for OpenCV instead of being read into an 80 MB array, which would grow the Java heap for good.
+     */
     public static YoloDetector load(float threshold) {
+        Path tmp = null;
         try (InputStream in = YoloDetector.class.getResourceAsStream(MODEL_RESOURCE)) {
             if (in == null) {
                 throw new IllegalStateException("Model " + MODEL_RESOURCE + " is not on the classpath; build with Gradle");
             }
-            return new YoloDetector(in.readAllBytes(), threshold);
+            tmp = Files.createTempFile("yolo11m", ".onnx");
+            Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            return new YoloDetector(tmp, threshold);
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot read model " + MODEL_RESOURCE, e);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // a leftover file in /tmp is harmless
+                }
+            }
         }
     }
 
