@@ -79,11 +79,19 @@ karlo-dev). Touch only whosthat, and confirm every server command with the owner
   `whosthat_ured_ulaz`, each with its own untracked env file (`kuca_ulaz.env`, `ured_ulaz.env`, real secrets, never
   copy them off the server). The image tag is set once in the `x-whosthat` anchor (`pull_policy: never`,
   `restart: always`, `mem_limit: 1g`).
-- `~/whosthat/watchdog.sh` (tracked): run by cron every minute, logs to `~/whosthat-watchdog.log`. It restarts a
+- `~/whosthat/watchdog.sh` (tracked): run by cron every minute (the crontab is `cron/crontab` in the private
+  `karlonovak/home-server` repo), logs to `~/whosthat-watchdog.log`. It restarts a
   container whose last log line is older than 5 minutes.
 - Images: current `whosthat:2026-12-yolo11`; rollback candidates `whosthat:2026-12-plain` (plain Java, still needs
   `./models:/models:ro` plus `DETECTOR=onnx` or the `YOLO_*` paths in the env files, kept in `~/whosthat/models/`) and
   the old Spring build `whosthat:2023-06-stream-timeout`.
+
+### Monitoring
+
+Grafana (https://grafana.karlo.dev, folder whosthat: dashboard and alerts "stuck", "stream empty", "keeps restarting")
+and Alloy live in the `home-server` repo. whosthat has no metrics endpoint: Alloy turns these log lines into
+`whosthat_*` metrics, so keep their wording or update `monitoring/config.alloy` there: `Processing took <n>ms`,
+`Motion stream alive: <n> events`, `Notifying user via Telegram`, exception lines.
 
 ### Deploying a new version (confirm each server step with the owner)
 
